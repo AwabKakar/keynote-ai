@@ -120,7 +120,11 @@ else:
     st.stop()
 
 pages = ["Dashboard", "Lessons", "Practice", "Analysis", "Custom Coach", "History"]
-page = st.sidebar.radio("Navigate", pages)
+page = st.sidebar.radio(
+    "Navigate",
+    pages,
+    key="navigation"
+)
 st.sidebar.divider()
 st.sidebar.caption("Your practice data is saved under this profile name.")
 if not SUPABASE:
@@ -198,7 +202,7 @@ elif page == "Lessons":
             with c2:
                 if st.button("Practise", key=f"lesson_{lesson['id']}", use_container_width=True):
                     st.session_state.selected_lesson = lesson["id"]
-                    st.session_state.practice_started_at = None
+                    st.session_state.practice_completed = False
                     st.session_state.practice_text = ""
                     st.session_state.practice_source = "general"
                     st.rerun()
@@ -206,6 +210,10 @@ elif page == "Lessons":
 # ---------- Practice ----------
 elif page == "Practice":
     st.title("⌨️ Typing practice")
+        # Automatically start timer when a new practice session opens
+    if not st.session_state.get("practice_completed", False):
+        if st.session_state.get("practice_started_at") is None:
+            st.session_state.practice_started_at = datetime.now(timezone.utc).timestamp()
     if st.session_state.get("practice_source") == "custom" and st.session_state.get("active_custom"):
         selected = st.session_state.active_custom
         lesson_id, title, passages = "custom", selected["title"], [selected["passage"]]
@@ -221,11 +229,6 @@ elif page == "Practice":
     st.info("Read the passage, start the timer, then type it as accurately as possible. Submit when finished.")
     st.markdown("**Practice passage**")
     st.code(target, language=None)
-    if st.button("Start / restart timer", type="primary"):
-        st.session_state.practice_started_at = datetime.now(timezone.utc).timestamp()
-        st.session_state.practice_text = ""
-    if st.session_state.get("practice_started_at") is None:
-        st.warning("Start the timer before typing.")
     with st.form("typing_form"):
         typed = st.text_area("Type the passage here", height=180,
                              value=st.session_state.get("practice_text", ""),
@@ -257,7 +260,7 @@ elif page == "Practice":
                 st.session_state.last_result = {"metrics": metrics, "analysis": analysis, "title": title}
                 st.session_state.last_coaching = generate_coaching(metrics, analysis)
                 st.success("Session saved! Your analysis is ready.")
-                st.session_state.practice_started_at = None
+                st.session_state.practice_completed = False
             except Exception as e:
                 st.error(f"Could not save this session: {e}")
             st.rerun()
@@ -339,12 +342,20 @@ elif page == "Custom Coach":
         st.subheader(lesson["title"])
         st.info(lesson["tip"])
         st.code(lesson["passage"])
-        if st.button("Practise this custom lesson"):
+        def start_custom_practice(lesson):
             st.session_state.active_custom = lesson
             st.session_state.practice_source = "custom"
-            st.session_state.practice_started_at = None
+            st.session_state.practice_completed = False
             st.session_state.practice_text = ""
             st.session_state.selected_lesson = "custom"
+            st.session_state.navigation = "Practice"
+        
+        
+        if st.button(
+            "Practise this custom lesson",
+            type="primary"
+        ):
+            start_custom_practice(lesson)
             st.rerun()
     st.divider()
     st.subheader("Saved custom lessons")
@@ -353,9 +364,7 @@ elif page == "Custom Coach":
             st.caption(item.get("tip", ""))
             st.write(item["passage"])
             if st.button("Replay", key=f"replay_{item['id']}"):
-                st.session_state.active_custom = item
-                st.session_state.practice_source = "custom"
-                st.session_state.practice_started_at = None
+                start_custom_practice(item)
                 st.rerun()
 
 # ---------- History ----------
